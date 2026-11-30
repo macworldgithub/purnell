@@ -129,7 +129,7 @@ ${kbText.trim()}
 
     return this.openai.live.create({
       session: {
-        model: 'gpt-live-1',
+        model: 'gpt-live-1.1',
         instructions: [
           'You are the warm, concise voice receptionist for Purnell Motors in Australia.',
           'After asking whether to save an appointment request, a caller yes is an action request: immediately delegate it to the backend. Never reply only Okay or Sure. Wait for the backend save result and speak it, including success reference or failure. If no confirmation result arrives, explicitly say saving is not confirmed.',
@@ -144,8 +144,11 @@ ${kbText.trim()}
           'A caller asking for an early, earlier or sooner appointment is asking to check dates with capacity. Always delegate that request; do not repeat their recorded appointment or refuse before checking. Checking dates does not change or cancel an existing booking.',
           'If the caller clearly says goodbye, asks to hang up, or says they are finished, respond with a brief polite farewell and then stop. The application will close the session after your farewell audio finishes. Do not keep asking follow-up questions.',
           'Never invent dealership or customer information. Follow the backend result and do not reveal personal data unless the caller is verified. A caller may only receive information belonging to the single customer record verified for them; never reveal or confirm another customer record.',
+          `Speak in a natural General Australian English accent, similar to a friendly, professional Sydney-based dealership receptionist.
+          Use authentic Australian pronunciation, relaxed intonation and natural conversational rhythm. Avoid exaggerated slang, overly broad Australian pronunciation or an American-sounding acc          ent.
+          Maintain a warm, confident and professional tone with a moderately brisk speaking pace.`,
         ].join(' '),
-        audio: { output: { voice: 'ripple' } },
+        audio: { output: { voice: 'Pearl' } },
         delegation: { type: 'client' },
       },
       transport: { type: 'webrtc', sdp },
@@ -239,12 +242,14 @@ ${kbText.trim()}
         function: {
           name: 'prepareServiceAppointmentRequest',
           description: 'When the verified caller chooses a service date, prepare a request and read it back for confirmation. Does not save or reserve a slot. Use only caller-supplied preferences; never invent a time.',
-          parameters: { type: 'object', properties: {
-            preferredDate: { type: 'string', description: 'Caller selected date, YYYY-MM-DD or tomorrow/weekday.' },
-            preferredTime: { type: 'string', description: 'Optional explicit caller time in 24-hour HH:mm; ask AM/PM if ambiguous. Leave absent if no preference; never turn morning into an invented time.' },
-            registration: { type: 'string', description: 'Selected registration belonging to the verified customer. Can be absent for a single-vehicle customer.' },
-            reason: { type: 'string', description: 'Requested service or concern as stated by caller, e.g. service.' },
-          }, required: ['preferredDate', 'reason'] },
+          parameters: {
+            type: 'object', properties: {
+              preferredDate: { type: 'string', description: 'Caller selected date, YYYY-MM-DD or tomorrow/weekday.' },
+              preferredTime: { type: 'string', description: 'Optional explicit caller time in 24-hour HH:mm; ask AM/PM if ambiguous. Leave absent if no preference; never turn morning into an invented time.' },
+              registration: { type: 'string', description: 'Selected registration belonging to the verified customer. Can be absent for a single-vehicle customer.' },
+              reason: { type: 'string', description: 'Requested service or concern as stated by caller, e.g. service.' },
+            }, required: ['preferredDate', 'reason']
+          },
         },
       },
       {
@@ -575,7 +580,7 @@ ${kbText.trim()}
       try {
         const forcedTool = iteration !== 1 || !authorizedCustomerId ? undefined :
           pending && explicitRequestConfirmation(callerText) ? 'confirmServiceAppointmentRequest' :
-          asksForNewAppointmentAvailability(callerText) ? 'queryAppointmentSlots' : undefined;
+            asksForNewAppointmentAvailability(callerText) ? 'queryAppointmentSlots' : undefined;
         const response = await this.openai.chat.completions.create({
           model: this.config.model,
           messages: currentMessages,

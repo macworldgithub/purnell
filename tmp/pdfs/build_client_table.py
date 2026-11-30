@@ -30,7 +30,7 @@ for i,r in enumerate(data['customers']):
  phone=r['phone'];phone='0'+phone[3:] if phone.startswith('+61') else phone
  v=r['vehicle'];rep=r['repairs'][0] if r['repairs'] else None
  repairs='No linked legacy repair order returned.'
- if rep:repairs='<b>'+esc(rep['number'])+' / '+esc(rep['status'])+'</b><br/>Advisor: '+esc(rep['advisor'])+'<br/>Legacy drop-off: '+esc(rep['dropoff'])+' '+esc(rep['time'])+'<br/>Historical promise: '+esc(rep['promised'])+' '+esc(rep['promised_time'])+'<br/>Snapshot: '+esc(rep['snapshot'])
+ if rep:repairs='<b>'+esc(rep['number'])+' / '+esc(rep['status'])+'</b><br/>Advisor: '+esc(rep['advisor'])+'<br/>Legacy drop-off: '+esc(rep['dropoff'])+' '+esc(rep['time'])+'<br/>Historical promise: '+esc(rep['promised'])+' '+esc(rep['promised_time'])
  bs=[x for x in r['bookings'] if x['data'].get('appt_no')]
  if bs:
   b=bs[0]['data'];appt='<b>Booking '+esc(b['appt_no'])+'</b><br/>'+esc(b['date_in'])+' at '+esc(b['in'])+'<br/>Report date-out: '+esc(b['date_out'])+' '+esc(b['out'])
