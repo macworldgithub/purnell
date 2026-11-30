@@ -35,13 +35,60 @@ const VERIFICATION_MESSAGES: Record<CallerVerificationOutcome['status'], string>
   not_found: "I couldn't match those details to a registered customer. Could you check the registration for me? Otherwise our Service team can help.",
 };
 
-const lettersOnly = (value: string) => value.toUpperCase().replace(/[^A-Z]/g, '');
+const lettersOnly = (value: string) =>
+  value.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z]/g, '');
+
+// Speech recognition often spells names slightly differently (Rene/Renee, Jon/John).
+function similarNames(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 3) return false;
+  if (a.startsWith(b) || b.startsWith(a)) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return Math.max(a.length, b.length) - i - j <= 1;
+}
 
 // First word of what the caller said, ignoring a leading title such as "Mr".
 function spokenFirstName(value: string): string {
   const words = value.trim().split(/\s+/).filter(Boolean);
   if (words.length > 1 && /^(MR|MRS|MS|MISS|DR)$/.test(lettersOnly(words[0]))) words.shift();
   return lettersOnly(words[0] || '');
+}
+
+const SPOKEN_DIGITS: Record<string, string> = {
+  ZERO: '0', NOUGHT: '0', ONE: '1', TWO: '2', THREE: '3', FOUR: '4', FIVE: '5', SIX: '6', SEVEN: '7', EIGHT: '8', NINE: '9',
+};
+const PHONETIC_LETTERS = ['ALPHA', 'ALFA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL', 'INDIA', 'JULIET', 'JULIETT', 'KILO', 'LIMA', 'MIKE', 'NOVEMBER', 'OSCAR', 'PAPA', 'QUEBEC', 'ROMEO', 'SIERRA', 'TANGO', 'UNIFORM', 'VICTOR', 'WHISKEY', 'WHISKY', 'XRAY', 'YANKEE', 'ZULU'];
+
+/** Turns a spoken plate such as "R W one one two" or "double five" into "RW112" / "55". */
+export function spokenPlate(value: string): string {
+  const words = value.toUpperCase().replace(/X-RAY/g, 'XRAY').split(/[^A-Z0-9]+/).filter(Boolean);
+  let plate = '';
+  for (let i = 0; i < words.length; i++) {
+    const repeat = words[i] === 'DOUBLE' ? 2 : words[i] === 'TRIPLE' ? 3 : 1;
+    const word = repeat > 1 ? words[++i] || '' : words[i];
+    const char = SPOKEN_DIGITS[word] ?? (PHONETIC_LETTERS.includes(word) ? word[0] : word);
+    plate += char.repeat(repeat);
+  }
+  return plate;
+}
+
+/**
+ * True when the agent's last turn asked for the registration and the caller
+ * replied with digits or letters spoken one by one, so the reply is checked
+ * even if it looks like a year (e.g. "1943") or is very short (e.g. "K L P").
+ */
+export function answersRegistrationQuestion(
+  messages: { role: string; content?: unknown }[],
+  callerText: string,
+): boolean {
+  const lastAgentTurn = [...messages].reverse().find((m) => m.role === 'assistant');
+  const asked = typeof lastAgentTurn?.content === 'string' && /registration|\brego\b|number plate/i.test(lastAgentTurn.content);
+  const plateLike = /\d/.test(callerText) || /\b[a-z](?:[\s.,-]+[a-z0-9]){1,7}\b/i.test(callerText);
+  return asked && plateLike;
 }
 
 // Company or unnamed accounts are verified by registration alone.
@@ -52,7 +99,7 @@ function isCompanyAccount(customer: { customer_name?: string; preferred_name?: s
 
 function firstNameMatches(customer: { customer_name?: string; preferred_name?: string }, firstName: string): boolean {
   return [customer.preferred_name, customer.customer_name]
-    .some((name) => spokenFirstName(name || '') === firstName);
+    .some((name) => similarNames(spokenFirstName(name || ''), firstName));
 }
 
 interface StaffAvailabilityArgs {
@@ -198,7 +245,7 @@ ${kbText.trim()}
         function: {
           name: 'verifyPentanaCustomer',
           description:
-            'Verify an unknown caller by their vehicle registration, optionally with their first name. The registration must exactly match a registered customer vehicle, and a given first name must match that customer. If status is needs_first_name, ask for their first name and call again. Never disclose details unless verified is true.',
+            'Verify an unknown caller by their vehicle registration, optionally with their first name. Call this whenever an unverified caller says anything that could be a registration: plates can be short (e.g. "K L P"), all digits (e.g. "1943"), spoken letter by letter, or with number words. Pass the plate as heard. If status is needs_first_name, ask for their first name and call again. Never disclose details unless verified is true.',
           parameters: {
             type: 'object',
             properties: {
@@ -503,21 +550,25 @@ ${kbText.trim()}
 
   /**
    * Approved pathways for an unknown caller: registration alone, or first name
-   * plus registration. The plate must match exactly; a given first name must
-   * match the account (company accounts are verified by registration alone).
-   * Failures never reveal which detail matched or any record data.
+   * plus registration. The plate must match exactly. Because registration
+   * alone is approved, a first name never blocks a plate that belongs to a
+   * single account (names are often misheard); it is only used to choose
+   * between accounts that share a plate. Failures never reveal record data.
    */
   private async verifyCallerByRegistration(registration: string, spokenName: string) {
-    const outcome = (status: CallerVerificationOutcome['status']) =>
-      ({ verified: false, status, message: VERIFICATION_MESSAGES[status] });
+    const outcome = (status: CallerVerificationOutcome['status']) => {
+      this.logger.log(`Caller verification: ${status} (first name given: ${spokenName.trim() ? 'yes' : 'no'})`);
+      return { verified: false, status, message: VERIFICATION_MESSAGES[status] };
+    };
     if (!registration.replace(/[^a-z0-9]/gi, '')) return outcome('needs_registration');
     const firstName = spokenFirstName(spokenName);
-    const owners = await this.customerDatabaseService.findCustomersByExactRego(registration);
-    const matches = firstName
+    const owners = await this.customerDatabaseService.findCustomersByExactRego(spokenPlate(registration));
+    const matches = owners.length > 1 && firstName
       ? owners.filter((owner) => isCompanyAccount(owner) || firstNameMatches(owner, firstName))
       : owners;
     if (matches.length > 1) return outcome(firstName ? 'not_found' : 'needs_first_name');
     if (matches.length === 0) return outcome('not_found');
+    this.logger.log(`Caller verification: verified (first name given: ${firstName ? 'yes' : 'no'})`);
     const profile = await this.customerDatabaseService.getFullCustomerProfile(matches[0].customer_id);
     if (!profile?.customer || profile.customer.customer_id !== matches[0].customer_id) return outcome('not_found');
     const customer = profile.customer;
@@ -599,7 +650,8 @@ ${kbText.trim()}
     for (let iteration = 1; iteration <= maxToolIterations; iteration++) {
       const callStartedAt = Date.now();
       try {
-        const forcedTool = iteration !== 1 || !authorizedCustomerId ? undefined :
+        const forcedTool = iteration !== 1 ? undefined :
+          !authorizedCustomerId ? (answersRegistrationQuestion(messages, callerText) ? 'verifyPentanaCustomer' : undefined) :
           pending && explicitRequestConfirmation(callerText) ? 'confirmServiceAppointmentRequest' :
             asksForNewAppointmentAvailability(callerText) ? 'queryAppointmentSlots' : undefined;
         const response = await this.openai.chat.completions.create({

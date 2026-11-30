@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## Available backend tools
 
-- `verifyPentanaCustomer`: verify an unknown caller by vehicle registration, optionally with first name. The plate must match exactly; a given first name must match the account; company accounts verify by registration; a plate on several accounts asks for a first name.
+- `verifyPentanaCustomer`: verify an unknown caller by vehicle registration, optionally with first name. The plate must match exactly (spoken forms like "R W one one two" are converted). A first name is only used to choose between accounts that share a plate, so a misheard name never blocks a correct registration.
 - `lookupPentanaCustomer`: retrieve customer, repair-order, parts, and booking data.
 - `checkStaffAvailability`: check a named staff member.
 - `queryAppointmentSlots`: return available service/test-drive slots; it does not reserve a slot.

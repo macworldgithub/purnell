@@ -181,7 +181,7 @@ Before connecting, brief the receiving staff member verbally (or via screen-pop/
 
 ## 9. Privacy and Verification
 
-- **Approved verification pathways:** an exact, unique match on the inbound phone number; or the vehicle registration; or the first name and vehicle registration. A given first name must match the account. Company accounts are verified by registration.
+- **Approved verification pathways:** an exact, unique match on the inbound phone number; or the vehicle registration; or the first name and vehicle registration. The registration must match exactly. A first name is only used to choose between accounts that share a plate, so a misheard name never blocks a correct registration.
 - For unknown or third-party callers, verification must resolve to a single customer record before any customer or vehicle information is shared.
 - Never reveal a customer's name, vehicle, registration, or status when verification factors do not match.
 - Never read out a full VIN unless caller is verified and has specifically asked for it.

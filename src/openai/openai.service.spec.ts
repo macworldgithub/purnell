@@ -1,4 +1,4 @@
-import { OpenAiService } from './openai.service';
+import { OpenAiService, answersRegistrationQuestion, spokenPlate } from './openai.service';
 import { PentanaService } from '../pentana/pentana.service';
 import { CustomerDatabaseService } from '../customer-database/customer-database.service';
 
@@ -46,11 +46,11 @@ describe('OpenAiService caller verification by registration', () => {
     expect((await verify({ customerName: 'Renee Sauvonnet', registration: 'RW112' })).verified).toBe(true);
   });
 
-  it('rejects a wrong first name without revealing the record', async () => {
-    const result = await setup(plates).verify({ firstName: 'Mark', registration: 'RW112' });
-    expect(result.verified).toBe(false);
-    expect(result.status).toBe('not_found');
-    expect(JSON.stringify(result)).not.toMatch(/RENEE|SAUVONNET|11598|RW112/i);
+  it('never lets a misheard first name block a correct single-owner registration', async () => {
+    const { verify } = setup(plates);
+    for (const firstName of ['Rene', 'Renée', 'Renae', 'Mark']) {
+      expect((await verify({ firstName, registration: 'RW112' })).customer?.customer_id).toBe('11598');
+    }
   });
 
   it('rejects an unknown or partial registration', async () => {
@@ -68,7 +68,11 @@ describe('OpenAiService caller verification by registration', () => {
     const chosen = await verify({ firstName: 'Ben', registration: 'DUP1' });
     expect(chosen.verified).toBe(true);
     expect(chosen.customer?.customer_id).toBe('2');
-    expect((await verify({ firstName: 'Carl', registration: 'DUP1' })).verified).toBe(false);
+    expect((await verify({ firstName: 'Benn', registration: 'DUP1' })).customer?.customer_id).toBe('2');
+    const wrong = await verify({ firstName: 'Carl', registration: 'DUP1' });
+    expect(wrong.verified).toBe(false);
+    expect(wrong.status).toBe('not_found');
+    expect(JSON.stringify(wrong)).not.toMatch(/ANNA|BEN|DUP1/);
   });
 
   it('verifies company accounts by registration, whatever first name is given', async () => {
@@ -83,5 +87,30 @@ describe('OpenAiService caller verification by registration', () => {
     expect(result.verified).toBe(false);
     expect(result.status).toBe('needs_registration');
     expect(db.findCustomersByExactRego).not.toHaveBeenCalled();
+  });
+});
+
+describe('answersRegistrationQuestion', () => {
+  const asked = [{ role: 'assistant', content: 'May I have your first name and your vehicle registration, please?' }];
+  it('treats digits or spelled-out letters after a registration question as a plate', async () => {
+    expect(answersRegistrationQuestion(asked, '1943')).toBe(true);
+    expect(answersRegistrationQuestion(asked, 'K L P')).toBe(true);
+    expect(answersRegistrationQuestion(asked, 'Renee, R W 1 1 2')).toBe(true);
+  });
+  it('does not force a check for ordinary speech or when no registration was asked for', async () => {
+    expect(answersRegistrationQuestion(asked, 'Hello there')).toBe(false);
+    expect(answersRegistrationQuestion(asked, 'Renee')).toBe(false);
+    expect(answersRegistrationQuestion([{ role: 'assistant', content: 'How can I help?' }], '1943')).toBe(false);
+  });
+});
+
+describe('spokenPlate', () => {
+  it('turns spoken plates into the written form', () => {
+    expect(spokenPlate('R W one one two')).toBe('RW112');
+    expect(spokenPlate('romeo whiskey 1 1 2')).toBe('RW112');
+    expect(spokenPlate('C-A-R six one Z')).toBe('CAR61Z');
+    expect(spokenPlate('N B W double seven M')).toBe('NBW77M');
+    expect(spokenPlate('KLP')).toBe('KLP');
+    expect(spokenPlate('1943')).toBe('1943');
   });
 });
