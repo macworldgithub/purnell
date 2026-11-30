@@ -34,6 +34,12 @@ describe('Caller-confirmed appointment requests', () => {
     const row = [...records.values()][0];
     expect(row).toMatchObject({ requested_date: '2026-11-27', preferred_time: '09:00', vehicle_rego: 'TEST01', status: 'pending_service_confirmation', booking_confirmed: false, time_slot_verified: false, capacity_reserved: false, pentana_booking_id: null, pentana_write_performed: false });
     expect(JSON.stringify(row)).not.toContain('test-private-call-token');
+    expect(row.reference).toMatch(/^P\d{5}$/);
+    expect(saved.response).toContain('Your reference is ' + row.reference.split('').join(' '));
+    expect(saved.response).toContain('Friday 27 November, around 9:00 am');
+    expect(saved.response).not.toContain(draft.draftId);
+    expect(saved.response).not.toMatch(/2026-11-27|09:00/);
+    expect(saved.response).toContain('Service will confirm the booking');
     adapter.getAvailability.mockResolvedValue({ status: 'stale', dates: [] });
     expect((await service.confirm(draft.draftId, customer.customer_id, context('turn-3', 'Yes'))).status).toBe('saved_pending_service_confirmation');
     expect(collection.updateOne).toHaveBeenCalledTimes(1);

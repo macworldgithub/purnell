@@ -1,13 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { AppointmentAvailabilityService } from './appointment-availability.service';
 import { preferredDate, sydneyDate } from './appointment-capacity';
 
 export interface AppointmentCallContext { callId: string; turnId: string; callerText: string }
 interface Draft {
-  id: string; callKey: string; customerId: string; customerName: string; registration: string;
+  id: string; reference: string; callKey: string; customerId: string; customerName: string; registration: string;
   date: string; time: string | null; reason: string; checkedAt: string; preparedTurn: string; expiresAt: number;
 }
+// Short reference a caller can note down, e.g. "P48217". The UUID stays the internal ID.
+const newReference = () => 'P' + String(randomInt(10000, 100000));
+const spokenReference = (reference: string) => reference.split('').join(' ');
+const spokenDay = (date: string) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(date + 'T12:00:00+11:00'));
+const spokenTime = (time: string) => `${Number(time.slice(0, 2)) % 12 || 12}:${time.slice(3)} ${Number(time.slice(0, 2)) < 12 ? 'am' : 'pm'}`;
+
 export function explicitRequestConfirmation(text: string): boolean {
   // Only used after a server-side read-back. Do not interpret a question,
   // condition, negation, or a changed detail as consent to the old draft.
@@ -89,13 +95,13 @@ export class AppointmentRequestService {
     const key = this.callKey(context, customer.customer_id);
     const old = this.drafts.get(key);
     const same = old && old.date === date && old.time === time && old.registration === registration && old.reason === reason;
-    const draft: Draft = same ? old : { id: randomUUID(), callKey: key, customerId: customer.customer_id, customerName: customer.customer_name, registration, date, time, reason, checkedAt: capacity.checkedAt, preparedTurn: context.turnId, expiresAt: Date.now() + 10 * 60000 };
+    const draft: Draft = same ? old : { id: randomUUID(), reference: newReference(), callKey: key, customerId: customer.customer_id, customerName: customer.customer_name, registration, date, time, reason, checkedAt: capacity.checkedAt, preparedTurn: context.turnId, expiresAt: Date.now() + 10 * 60000 };
     draft.preparedTurn = context.turnId;
     draft.expiresAt = Date.now() + 10 * 60000;
     draft.checkedAt = capacity.checkedAt;
     this.drafts.set(key, draft);
-    const day = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(date + 'T12:00:00+11:00'));
-    const clock = time ? `${Number(time.slice(0, 2)) % 12 || 12}:${time.slice(3)} ${Number(time.slice(0, 2)) < 12 ? 'am' : 'pm'}` : 'a time to be arranged';
+    const day = spokenDay(date);
+    const clock = time ? spokenTime(time) : 'a time to be arranged';
     return { status: 'awaiting_caller_confirmation', draftId: draft.id, response: `You would like to request ${reason} for registration ${registration.split('').join(' ')} on ${day}, ${time ? `with ${clock} as your preferred time` : 'with the time still to be arranged'}. This time is not verified or reserved; shall I save the request for Service to confirm?` };
   }
 
@@ -107,18 +113,17 @@ export class AppointmentRequestService {
     try {
       const collection = (await this.availability.getDataDatabase()).collection<{ _id: string; customer_id: string; status: string; [key: string]: unknown }>('voice_appointment_requests');
       const success = (alreadySaved: boolean) => ({
-        status: 'saved_pending_service_confirmation', requestId: draft.id, alreadySaved,
-        response: 'Your request reference is ' + draft.id + '. I have saved ' + draft.reason +
-          ' for registration ' + draft.registration + ' on ' + draft.date +
-          (draft.time ? ', preferred time ' + draft.time : ', time to be arranged') +
-          '. It is pending Service confirmation, not a confirmed booking or reserved time. Your existing appointment has not been changed.',
+        status: 'saved_pending_service_confirmation', requestId: draft.id, reference: draft.reference, alreadySaved,
+        response: `That's saved. Your reference is ${spokenReference(draft.reference)}. I've requested ${draft.reason} on ${spokenDay(draft.date)}` +
+          (draft.time ? `, around ${spokenTime(draft.time)}` : ', with the time to be arranged') +
+          '. Service will confirm the booking, and any existing appointment stays as it is.',
       });
       const existing = await collection.findOne({ _id: draft.id, customer_id: customerId });
       if (existing?.status === 'pending_service_confirmation') return success(true);
       const capacity = await this.availability.getAvailability(draft.date);
       if (capacity.status !== 'dates_with_capacity' || !capacity.dates.some(d => d.date === draft.date) || !capacity.checkedAt) return { status: 'capacity_changed', response: 'The date no longer has verified recorded capacity. I have not saved a new request; Service will need to check it.' };
       const result = await collection.updateOne({ _id: draft.id }, { $setOnInsert: {
-        request_id: draft.id, customer_id: draft.customerId, customer_name: draft.customerName, vehicle_rego: draft.registration,
+        request_id: draft.id, reference: draft.reference, customer_id: draft.customerId, customer_name: draft.customerName, vehicle_rego: draft.registration,
         requested_date: draft.date, preferred_time: draft.time, timezone: 'Australia/Sydney', reason: draft.reason,
         status: 'pending_service_confirmation', booking_confirmed: false, time_slot_verified: false, capacity_reserved: false,
         pentana_booking_id: null, pentana_write_performed: false, capacity_checked_at: capacity.checkedAt,
