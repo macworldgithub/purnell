@@ -191,7 +191,7 @@ export class VoiceAgentService {
     } else if (!profile) {
       // Never pass free-form model text to an unverified caller.
       result.text = ('verification' in result && result.verification?.message) ||
-        'Could I have your first name and vehicle registration, please, so I can find your account?';
+        'Thanks. And what’s your vehicle registration, please?';
     }
     const timings = {
       dbLookupMs,
