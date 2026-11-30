@@ -95,7 +95,7 @@ class LiveVoiceAgent {
       this.dataChannel.onerror = (event) => this.log('Data channel error', { message: event.message });
       this.dataChannel.onmessage = ({ data }) => this.handleLiveEvent(data);
 
-      this.statusText.textContent = 'Connecting to GPT-Live-1...';
+      this.statusText.textContent = 'Connecting to GPT-Live-1.1...';
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       await this.waitForIceGathering(peer);
@@ -113,7 +113,7 @@ class LiveVoiceAgent {
       this.callToken = result.callToken;
       this.log('Session creation response', { httpStatus: response.status, success: Boolean(result.success) });
       if (!response.ok || !result.success || !result.transport?.sdp) {
-        throw new Error(result.message || 'Could not create the GPT-Live-1 session.');
+        throw new Error(result.message || 'Could not create the GPT-Live-1.1 session.');
       }
       await peer.setRemoteDescription({ type: 'answer', sdp: result.transport.sdp });
     } catch (error) {
@@ -181,7 +181,7 @@ class LiveVoiceAgent {
     }
 
     if (event.type === 'session.started') {
-      this.statusText.textContent = 'GPT-Live-1 call active';
+      this.statusText.textContent = 'GPT-Live-1.1 call active';
       this.sendLiveEvent({
         type: 'session.instructions.append',
         event_id: `live_greeting_${Date.now()}`,
@@ -287,7 +287,7 @@ class LiveVoiceAgent {
         delegation_id: delegationId,
         content: result.response,
       });
-      this.statusText.textContent = 'GPT-Live-1 call active';
+      this.statusText.textContent = 'GPT-Live-1.1 call active';
     } catch (error) {
       this.log('Delegation failed', { delegationId, message: error.message || String(error) });
       this.sendLiveEvent({
@@ -296,7 +296,7 @@ class LiveVoiceAgent {
         delegation_id: delegationId,
         content: 'I could not check that information just now. Please try again or ask me to take a message.',
       });
-      this.statusText.textContent = 'GPT-Live-1 call active';
+      this.statusText.textContent = 'GPT-Live-1.1 call active';
     }
   }
 

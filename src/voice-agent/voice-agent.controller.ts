@@ -31,16 +31,16 @@ export class VoiceAgentController {
     }
 
     try {
-      this.logger.log('Creating GPT-Live-1 WebRTC session.');
+      this.logger.log('Creating GPT-Live-1.1 WebRTC session.');
       const callerContext = await this.voiceAgentService.getLiveCallerContext(cli || '');
       const session = await this.openAiService.createLiveSession(sdp, callerContext);
-      this.logger.log(`GPT-Live-1 session created (sessionId: ${session.session.id}).`);
+      this.logger.log(`GPT-Live-1.1 session created (sessionId: ${session.session.id}).`);
       const callToken = this.voiceAgentService.createCall(cli || '');
       return { success: true, session: session.session, transport: session.transport, callToken };
     } catch (error) {
-      this.logger.error('GPT-Live-1 session creation failed.', error);
+      this.logger.error('GPT-Live-1.1 session creation failed.', error);
       throw new BadGatewayException(
-        error instanceof Error ? error.message : 'Unable to create the GPT-Live-1 session.',
+        error instanceof Error ? error.message : 'Unable to create the GPT-Live-1.1 session.',
       );
     }
   }

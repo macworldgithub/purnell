@@ -1,36 +1,36 @@
 # GPT-Live voice agent architecture
 
-This repository now uses OpenAI GPT-Live-1 for the voice conversation. The separate backend chat model handles dealership reasoning and calls CRM/business tools when GPT-Live delegates a request.
+This repository now uses OpenAI GPT-Live-1.1 for the voice conversation. The separate backend chat model handles dealership reasoning and calls CRM/business tools when GPT-Live delegates a request.
 
 ## Components
 
 | Responsibility | Implementation |
 | --- | --- |
 | Browser UI and microphone | `public/index.html`, `public/app.js` |
-| Real-time audio transport | Browser WebRTC peer connection to GPT-Live-1 |
-| Voice model | `gpt-live-1`, configured in `src/openai/openai.service.ts` |
+| Real-time audio transport | Browser WebRTC peer connection to GPT-Live-1.1 |
+| Voice model | `gpt-live-1.1` (voice `pearl`), configured in `src/openai/openai.service.ts` |
 | Backend reasoning | OpenAI Chat Completions, configured by `OPENAI_REASONING_MODEL` (defaults to `gpt-4o-mini`) |
 | Caller lookup and context | `VoiceAgentService` plus `CustomerDatabaseService` |
 | Business data tools | `OpenAiService`: customer verification/lookup, staff availability, appointment-slot query, handoff record |
 
-There is no Deepgram transcription, ElevenLabs speech generation, browser speech recognition, or NestJS voice WebSocket pipeline in this architecture. GPT-Live-1 owns live audio input and output. Backend delegation returns text to the Live session, which speaks it.
+There is no Deepgram transcription, ElevenLabs speech generation, browser speech recognition, or NestJS voice WebSocket pipeline in this architecture. GPT-Live-1.1 owns live audio input and output. Backend delegation returns text to the Live session, which speaks it.
 
 ## Call flow
 
 1. The browser requests microphone access and creates a WebRTC offer.
 2. It posts the SDP offer and caller number to `POST /voice-agent/live/session`.
-3. The server looks up the caller number and creates a `gpt-live-1` session with the matched or unknown-caller greeting instructions.
-4. After `session.started`, the browser appends an instruction for GPT-Live-1 to speak first. Caller audio remains active while the opening is spoken.
-5. GPT-Live-1 handles ordinary conversation. When dealership records or business actions are required, it creates a client delegation.
+3. The server looks up the caller number and creates a `gpt-live-1.1` session with the matched or unknown-caller greeting instructions.
+4. After `session.started`, the browser appends an instruction for GPT-Live-1.1 to speak first. Caller audio remains active while the opening is spoken.
+5. GPT-Live-1.1 handles ordinary conversation. When dealership records or business actions are required, it creates a client delegation.
 6. The browser sends the transcript, conversation history, and caller number to `POST /voice-agent/live/delegation`.
-7. The backend chat model runs the existing prompt and tools, then the browser returns the result using `session.commentary.append` for GPT-Live-1 to speak.
+7. The backend chat model runs the existing prompt and tools, then the browser returns the result using `session.commentary.append` for GPT-Live-1.1 to speak.
 8. If the caller says goodbye, the browser waits for the assistant's farewell audio to finish, sends `session.close`, and waits for `session.closed` before releasing the connection.
 
 ```mermaid
 sequenceDiagram
     participant Caller
     participant Browser
-    participant Live as GPT-Live-1
+    participant Live as GPT-Live-1.1
     participant API as NestJS API
     participant Brain as Backend chat model
     participant Tools as CRM and Pentana tools

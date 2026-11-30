@@ -121,10 +121,10 @@ ${kbText.trim()}
     return this.cachedSystemPrompt;
   }
 
-  /** Creates a browser WebRTC session using GPT-Live-1. */
+  /** Creates a browser WebRTC session using GPT-Live-1.1. */
   async createLiveSession(sdp: string, callerContext: { greeting: string; callerKnown: boolean }) {
     if (!process.env.OPENAI_API_KEY) {
-      throw new Error('OPENAI_API_KEY is required to start GPT-Live-1.');
+      throw new Error('OPENAI_API_KEY is required to start GPT-Live-1.1.');
     }
 
     return this.openai.live.create({
@@ -144,11 +144,11 @@ ${kbText.trim()}
           'A caller asking for an early, earlier or sooner appointment is asking to check dates with capacity. Always delegate that request; do not repeat their recorded appointment or refuse before checking. Checking dates does not change or cancel an existing booking.',
           'If the caller clearly says goodbye, asks to hang up, or says they are finished, respond with a brief polite farewell and then stop. The application will close the session after your farewell audio finishes. Do not keep asking follow-up questions.',
           'Never invent dealership or customer information. Follow the backend result and do not reveal personal data unless the caller is verified. A caller may only receive information belonging to the single customer record verified for them; never reveal or confirm another customer record.',
-          `Speak in a natural General Australian English accent, similar to a friendly, professional Sydney-based dealership receptionist.
-          Use authentic Australian pronunciation, relaxed intonation and natural conversational rhythm. Avoid exaggerated slang, overly broad Australian pronunciation or an American-sounding acc          ent.
-          Maintain a warm, confident and professional tone with a moderately brisk speaking pace.`,
+          'Speak in a natural General Australian English accent, similar to a friendly, professional Sydney-based dealership receptionist.',
+          'Use authentic Australian pronunciation, relaxed intonation and natural conversational rhythm. Avoid exaggerated slang, overly broad Australian pronunciation or an American-sounding accent.',
+          'Maintain a warm, confident and professional tone with a moderately brisk speaking pace.',
         ].join(' '),
-        audio: { output: { voice: 'Pearl' } },
+        audio: { output: { voice: 'pearl' } },
         delegation: { type: 'client' },
       },
       transport: { type: 'webrtc', sdp },
