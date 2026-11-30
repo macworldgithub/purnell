@@ -11,7 +11,7 @@ export function appointmentReply(profile: FullCustomerProfile, text: string): st
     return 'I cannot transfer this browser call or send a callback request. Please contact Service directly.';
   if (!/appointment|booking|booked|service date|work.*listed|listed.*work/i.test(text)) return null;
   const bookings = profile.service_bookings || [];
-  if (!bookings.length) return 'No booking is available in this imported profile. This does not establish that no booking exists in Pentana.';
+  if (!bookings.length) return "I can't see an upcoming booking on your file. If you think there should be one, the Service team can check it.";
   const plates = new Set((profile.customer.vehicles || []).map(v => v.rego?.replace(/[^A-Z0-9]/gi, '').toUpperCase()));
   const applicable = bookings.filter(b => !!b.vehicle_rego && plates.has(b.vehicle_rego.replace(/[^A-Z0-9]/gi, '').toUpperCase()));
   if (!applicable.length) return 'I cannot reliably link this appointment to a vehicle on this account. Please contact Service.';

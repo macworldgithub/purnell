@@ -67,8 +67,8 @@ describe('Voice appointment capacity integration', () => {
     (service as any).openai.chat.completions.create = create;
     const result = await service.generateResponse([{ role: 'user', content: 'What service dates have capacity?' }], '', 'verified-test-customer');
     expect(create).toHaveBeenCalledTimes(1);
-    expect(result.text).toContain('Recorded capacity');
-    expect(result.text).toContain('Service must confirm');
+    expect(result.text).toContain('The Service diary has room on');
+    expect(result.text).toContain('Service will confirm');
     expect(result.timings.toolCalls?.map(t => t.name)).toContain('queryAppointmentSlots');
   });
 
@@ -80,7 +80,7 @@ describe('Voice appointment capacity integration', () => {
     const result = await service.generateResponse([{ role: 'user', content: 'Can I book a new appointment tomorrow?' }], '', 'verified-customer');
     expect(create.mock.calls[0][0].tool_choice.function.name).toBe('queryAppointmentSlots');
     expect(adapter.getAvailability).toHaveBeenCalledWith('tomorrow');
-    expect(result.text).toContain('What time would you prefer?');
+    expect(result.text).toContain('What time would suit you?');
     expect(result.text).not.toContain('cannot check');
   });
 });

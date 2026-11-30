@@ -44,4 +44,10 @@ describe('recorded appointment answers', () => {
     const other = { ...profile, customer: { vehicles: [{ rego: 'OTHER' }] } } as FullCustomerProfile;
     expect(appointmentReply(other, 'booking reference')).not.toContain('2 4 1 1');
   });
+  it('says there is no booking without naming internal systems', () => {
+    const none = { ...profile, service_bookings: [] } as FullCustomerProfile;
+    const reply = appointmentReply(none, 'When is my appointment?');
+    expect(reply).toContain("can't see an upcoming booking");
+    expect(reply).not.toMatch(/Pentana|eraPower|imported|profile/i);
+  });
 });
