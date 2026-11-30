@@ -49,7 +49,8 @@ describe('Recorded daily appointment capacity', () => {
     const answer = formatCapacityReply(capacityAnswer([row('2026-11-27')], undefined, now));
     expect(answer).toMatch(/Friday,? 27 November/);
     expect(answer).toContain('26 Nov');
-    expect(answer).toContain('Service must confirm');
+    expect(answer).toContain('Service will confirm');
+    expect(answer).not.toContain('Recorded capacity');
     expect(answer).not.toMatch(/slots available|I can confirm|booked you/i);
     expect(formatCapacityReply({ status: 'stale' })).toContain('too old');
   });

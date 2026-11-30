@@ -78,5 +78,5 @@ export function formatCapacityReply(result: { status?: string; checkedAt?: strin
   const dates = result.dates.slice(0, 2).map(row => dateFormat.format(new Date(row.date + 'T12:00:00+11:00')));
   const list = dates.length > 1 ? dates.join(' or ') : dates[0];
   const checked = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(result.checkedAt));
-  return `Recorded capacity: ${list} (checked ${checked}). ${dates.length === 1 ? 'What time would you prefer?' : 'Which date and time would you prefer?'} Service must confirm.`;
+  return `The Service diary has room on ${list}, as of ${checked}. ${dates.length === 1 ? 'What time would suit you?' : 'Which day and time would suit you?'} Service will confirm the final time.`;
 }
