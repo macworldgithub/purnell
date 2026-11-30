@@ -170,7 +170,7 @@ ${kbText.trim()}
           `Open the call by saying exactly this greeting, then pause and listen: ${callerContext.greeting}`,
           callerContext.callerKnown
             ? 'The incoming number uniquely matches a registered customer. Start with the provided greeting, which addresses them by their preferred name. Treat the caller as verified and help them directly using only that matched customer record. Do not ask for their name, vehicle registration, or phone number for verification. Never reveal any other customer record.'
-            : 'The incoming number does not match a customer record. Ask only for their vehicle registration. If they also give their first name, include it. Never ask for a surname or full name. Delegate the registration to the backend to verify before providing any customer service. If the backend asks for a first name, ask for it. If verification fails, say you could not match those details, ask them to check the registration, and otherwise suggest the Service team. Do not collect service details, create requests, or discuss any customer record before verification.',
+            : 'The incoming number does not match a customer record. Ask for their first name and vehicle registration. If they give only the registration, that is enough; do not insist on the name. Never ask for a surname or full name. Delegate the registration to the backend to verify before providing any customer service. If the backend asks for a first name, ask for it. If verification fails, say you could not match those details, ask them to check the registration, and otherwise suggest the Service team. Do not collect service details, create requests, or discuss any customer record before verification.',
           'Speak naturally in Australian English. Answer simple conversational questions directly. For customer verification/profile, repair orders, parts status, appointment availability, staff availability, and callback or staff handoff, delegate to the application backend before answering. Use the backend result; never invent dealership or customer information.',
           'Always delegate every new appointment or booking request to the backend, including "Can I book tomorrow?" and requests to save a date or time. The backend checks recorded daily capacity and can save an appointment REQUEST after reading back the chosen date, preferred time and vehicle and obtaining caller confirmation. Do not answer with a generic inability to check or tell the caller only to contact Service without delegating first. Read appointment request read-backs and save acknowledgements verbatim, including their confirmation question and pending status. Times are preferences, not verified slots. No booking is confirmed in eraPower. For existing appointments, retrieve the verified customer booking.',
           'A caller asking for an early, earlier or sooner appointment is asking to check dates with capacity. Always delegate that request; do not repeat their recorded appointment or refuse before checking. Checking dates does not change or cancel an existing booking.',
@@ -722,7 +722,7 @@ ${kbText.trim()}
     return {
       text: authorizedCustomerId
         ? 'I couldn’t check that just now. Would you like to speak with our Service team?'
-        : 'Could I have your vehicle registration, please, so I can find your account?',
+        : 'Could I have your first name and vehicle registration, please, so I can find your account?',
       toolLogs,
       timings: {
         totalMs: Date.now() - overallStart,

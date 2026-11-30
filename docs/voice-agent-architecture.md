@@ -69,7 +69,7 @@ The current backend does not create or confirm a service booking. The voice mode
 
 ## Caller identity
 
-The UI currently supplies a caller number for local testing; this repository does not include PSTN/SIP integration to obtain ANI automatically. The server passes only a greeting and a known/unknown flag into the Live session. A caller is recognised automatically only when the number exactly matches one customer; the call is then bound to that customer for every delegated request. Unknown callers are asked for their vehicle registration (first name optional) and verified with `verifyPentanaCustomer` before any account details are discussed.
+The UI currently supplies a caller number for local testing; this repository does not include PSTN/SIP integration to obtain ANI automatically. The server passes only a greeting and a known/unknown flag into the Live session. A caller is recognised automatically only when the number exactly matches one customer; the call is then bound to that customer for every delegated request. Unknown callers are asked for their first name and vehicle registration (registration alone is enough) and verified with `verifyPentanaCustomer` before any account details are discussed.
 
 ## Debugging
 

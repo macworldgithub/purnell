@@ -56,7 +56,7 @@ describe('VoiceAgentService GPT-Live backend', () => {
 
     expect(context.callerKnown).toBe(false);
     expect(context.greeting).toContain('Our voice service is for registered customers');
-    expect(context.greeting).toContain('May I have your vehicle registration');
+    expect(context.greeting).toContain('May I have your first name and your vehicle registration');
     expect(context.greeting).not.toMatch(/full name|surname/i);
   });
 

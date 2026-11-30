@@ -70,7 +70,7 @@ export class VoiceAgentService {
 
     return {
       callerKnown: false,
-      greeting: 'Hello, you’ve reached Purnell Motors in Blakehurst. Our voice service is for registered customers. May I have your vehicle registration, please?',
+      greeting: 'Hello, you’ve reached Purnell Motors in Blakehurst. Our voice service is for registered customers. May I have your first name and your vehicle registration, please?',
     };
   }
 
@@ -82,7 +82,7 @@ export class VoiceAgentService {
         `INCOMING PHONE (CLI): ${cli || 'Unknown'} (Spoken: "${spokenCli}")`,
         'OPERATIONAL INSTRUCTIONS FOR UNIDENTIFIED CALLER:',
         '1. This agent provides service only to registered customers. Until verification succeeds, do not provide dealership service, collect a service request, or access or disclose any customer record.',
-        '2. Ask for the vehicle registration. The caller may also give their first name; never ask for a surname or full name. Do not disclose, confirm, deny, or repeat any customer name, registration, vehicle, booking, repair order, or other personal data while unverified.',
+        '2. Ask for their first name and vehicle registration. If they give only the registration, that is enough; do not insist on the name. Never ask for a surname or full name. Do not disclose, confirm, deny, or repeat any customer name, registration, vehicle, booking, repair order, or other personal data while unverified.',
         '3. Use verifyPentanaCustomer with the registration, and the first name if given. If it returns needs_first_name, ask for their first name and verify again. Do not use lookupPentanaCustomer to verify an unknown or third-party caller.',
         '4. Only use returned customer data if verification is true. If verification fails, say you could not match those details and ask the caller to check the registration, or suggest the Service team. Never reveal which detail matched or any other record data.',
         '5. Always speak phone numbers digit by digit with spaces and commas, and spell vehicle registration plates letter by letter. Never pronounce phone numbers as thousands or compound words.',
@@ -191,7 +191,7 @@ export class VoiceAgentService {
     } else if (!profile) {
       // Never pass free-form model text to an unverified caller.
       result.text = ('verification' in result && result.verification?.message) ||
-        'Could I have your vehicle registration, please, so I can find your account?';
+        'Could I have your first name and vehicle registration, please, so I can find your account?';
     }
     const timings = {
       dbLookupMs,
