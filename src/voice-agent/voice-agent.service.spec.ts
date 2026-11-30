@@ -5,11 +5,11 @@ import { VoiceAgentService } from './voice-agent.service';
 
 describe('VoiceAgentService GPT-Live backend', () => {
   let service: VoiceAgentService;
-  let customerDatabase: { getFullCustomerProfile: any };
+  let customerDatabase: { getFullCustomerProfile: any; findCustomerIdByExactPhone: any };
   let openAi: { generateResponse: any; beginAppointmentRequestTurn: any };
 
   beforeEach(async () => {
-    customerDatabase = { getFullCustomerProfile: jest.fn() };
+    customerDatabase = { getFullCustomerProfile: jest.fn(), findCustomerIdByExactPhone: jest.fn().mockResolvedValue(null) };
     openAi = {
       beginAppointmentRequestTurn: jest.fn(),
       generateResponse: jest.fn().mockResolvedValue({
@@ -28,15 +28,25 @@ describe('VoiceAgentService GPT-Live backend', () => {
     service = module.get(VoiceAgentService);
   });
 
-  it('greets a caller whose number matches a customer record', async () => {
+  it('greets a caller whose number exactly matches a customer record', async () => {
+    customerDatabase.findCustomerIdByExactPhone.mockResolvedValue('C9');
     customerDatabase.getFullCustomerProfile.mockResolvedValue({
-      customer: { customer_name: 'Jordan Lee', preferred_name: 'Jordan' },
+      customer: { customer_id: 'C9', customer_name: 'Jordan Lee', preferred_name: 'Jordan' },
     } as unknown as FullCustomerProfile);
 
     const context = await service.getLiveCallerContext('0412000006');
 
     expect(context.callerKnown).toBe(true);
+    expect(context.customerId).toBe('C9');
     expect(context.greeting).toContain('Jordan');
+    expect(customerDatabase.findCustomerIdByExactPhone).toHaveBeenCalledWith('0412000006');
+    expect(customerDatabase.getFullCustomerProfile).toHaveBeenCalledWith('C9');
+  });
+
+  it('never looks a caller up by a partial phone number', async () => {
+    const context = await service.getLiveCallerContext('412000');
+    expect(context.callerKnown).toBe(false);
+    expect(customerDatabase.getFullCustomerProfile).not.toHaveBeenCalled();
   });
 
   it('asks an unknown caller for registration details to verify their account', async () => {
@@ -45,8 +55,9 @@ describe('VoiceAgentService GPT-Live backend', () => {
     const context = await service.getLiveCallerContext('');
 
     expect(context.callerKnown).toBe(false);
-    expect(context.greeting).toContain('Our voice service is available to registered customers');
-    expect(context.greeting).toContain('May I have your full name and vehicle registration');
+    expect(context.greeting).toContain('Our voice service is for registered customers');
+    expect(context.greeting).toContain('May I have your vehicle registration');
+    expect(context.greeting).not.toMatch(/full name|surname/i);
   });
 
   it('keeps verification across follow-up requests using the server call token', async () => {
@@ -79,6 +90,7 @@ describe('VoiceAgentService GPT-Live backend', () => {
       text: 'For tomorrow morning, would you like to speak with our Service team?',
     });
     const history = [{ role: 'user' as const, content: 'Can I book tomorrow morning?' }];
+    customerDatabase.findCustomerIdByExactPhone.mockResolvedValue('C1');
     const result = await service.processTextMessage('It is for a different vehicle.', history, '0412000006');
 
     expect(result.text).toBe('For tomorrow morning, would you like to speak with our Service team?');
@@ -93,7 +105,7 @@ describe('VoiceAgentService GPT-Live backend', () => {
 
   it('advances request confirmation state even when a recorded appointment uses the direct answer', async () => {
     customerDatabase.getFullCustomerProfile.mockResolvedValue({ customer: { customer_id: 'C1', customer_name: 'Test Customer', vehicles: [{ rego: 'TEST01' }] }, service_bookings: [{ booking_id: '123', vehicle_rego: 'TEST01', date: '27/11/2026', time: '09:00', job_type: 'Service' }] });
-    const token = service.createCall('0400000001');
+    const token = service.createCall('0400000001', 'C1');
     const result = await service.processTextMessage('What is my recorded appointment?', [], '', token);
     expect(result.text).toContain('27 November 2026');
     expect(result.text).not.toContain('1 2 3');
@@ -106,7 +118,7 @@ describe('VoiceAgentService GPT-Live backend', () => {
       repair_orders: [], service_bookings: [],
     });
     openAi.generateResponse.mockResolvedValue({ text: 'Recorded daily capacity is available for the checked date.' });
-    const token = service.createCall('0412000006');
+    const token = service.createCall('0412000006', 'C1');
     const answer = await service.processTextMessage('Can I book a new appointment tomorrow?', [], '', token);
     expect(answer.text).toContain('Recorded daily capacity');
     expect(openAi.generateResponse).toHaveBeenCalledWith(
@@ -115,12 +127,30 @@ describe('VoiceAgentService GPT-Live backend', () => {
     );
   });
 
+  it('tells an unverified caller only the verification outcome', async () => {
+    openAi.generateResponse.mockResolvedValue({
+      text: 'Untrusted model text mentioning another customer',
+      verification: { status: 'needs_first_name', message: 'Thanks. Could I also have your first name, please?' },
+    });
+    const token = service.createCall('');
+    const result = await service.processTextMessage('It is D U P 1', [], '', token);
+    expect(result.text).toBe('Thanks. Could I also have your first name, please?');
+  });
+
+  it('does not identify a call from its number unless the call was bound at start', async () => {
+    customerDatabase.getFullCustomerProfile.mockResolvedValue({ customer: { customer_id: 'C1', customer_name: 'Test', vehicles: [] } });
+    const token = service.createCall('0412000006');
+    await service.processTextMessage('Is my car ready?', [], '0412000006', token);
+    expect(customerDatabase.getFullCustomerProfile).not.toHaveBeenCalled();
+    expect(openAi.generateResponse.mock.calls[0][2]).toBeUndefined();
+  });
+
   it('delegates text to the configured reasoning model without generating speech', async () => {
     customerDatabase.getFullCustomerProfile.mockResolvedValue(null);
 
     const result = await service.processTextMessage('Can I check an appointment?', [], '');
 
-    expect(result.text).toContain('verify the account');
+    expect(result.text).toContain('vehicle registration');
     expect(result.timings.llmTotalMs).toEqual(expect.any(Number));
     expect(openAi.generateResponse).toHaveBeenCalledTimes(1);
   });

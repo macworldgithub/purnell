@@ -305,6 +305,39 @@ export class CustomerDatabaseService {
   }
 
   /**
+   * Customers with a vehicle whose registration exactly matches, ignoring case,
+   * spaces and dashes. Partial plates never match. Used to verify unknown callers.
+   */
+  async findCustomersByExactRego(registration: string): Promise<Customer[]> {
+    const plate = (registration || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!plate || plate.length > 10) return [];
+    const pattern = '^' + plate.split('').join('[^A-Z0-9]*') + '$';
+    const candidates = await this.customerModel
+      .find({ 'vehicles.rego': { $regex: pattern, $options: 'i' } })
+      .limit(10)
+      .lean();
+    return candidates.filter((customer) =>
+      (customer.vehicles || []).some(
+        (vehicle) => (vehicle.rego || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === plate,
+      ),
+    );
+  }
+
+  /**
+   * The customer ID whose mobile or landline exactly equals this number, or
+   * null when there is no match or more than one customer shares the number.
+   */
+  async findCustomerIdByExactPhone(phone: string): Promise<string | null> {
+    const normalized = normalizeAustralianPhone(phone || '');
+    if (!/^\+\d{10,15}$/.test(normalized)) return null;
+    const matches = await this.customerModel
+      .find({ $or: [{ mobile: normalized }, { landline: normalized }] }, { customer_id: 1 })
+      .limit(2)
+      .lean();
+    return matches.length === 1 ? matches[0].customer_id : null;
+  }
+
+  /**
    * Helper methods for direct entity queries by customer_id
    */
   async getRepairOrdersByCustomerId(

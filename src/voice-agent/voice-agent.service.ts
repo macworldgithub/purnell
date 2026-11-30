@@ -38,10 +38,11 @@ interface LiveDelegationTimings {
 export class VoiceAgentService {
   private readonly calls = new Map<string, { cli: string; customerId?: string; expires: number }>();
 
-  createCall(cli: string): string {
+  /** customerId is set only when the caller's number exactly matched one customer. */
+  createCall(cli: string, customerId?: string): string {
     for (const [key, value] of this.calls) if (value.expires < Date.now()) this.calls.delete(key);
     const id = randomUUID();
-    this.calls.set(id, { cli: normalizeAustralianPhone(cli), expires: Date.now() + 60 * 60 * 1000 });
+    this.calls.set(id, { cli: normalizeAustralianPhone(cli), customerId, expires: Date.now() + 60 * 60 * 1000 });
     return id;
   }
   private readonly logger = new Logger(VoiceAgentService.name);
@@ -51,23 +52,25 @@ export class VoiceAgentService {
     private readonly customerDatabaseService: CustomerDatabaseService,
   ) {}
 
-  async getLiveCallerContext(cli: string): Promise<{ greeting: string; callerKnown: boolean }> {
-    const normalizedCli = normalizeAustralianPhone(cli || '');
-    const profile = normalizedCli
-      ? await this.customerDatabaseService.getFullCustomerProfile(normalizedCli)
+  async getLiveCallerContext(cli: string): Promise<{ greeting: string; callerKnown: boolean; customerId?: string }> {
+    // Only an exact, unshared phone number identifies a caller automatically.
+    const customerId = await this.customerDatabaseService.findCustomerIdByExactPhone(cli || '');
+    const profile = customerId
+      ? await this.customerDatabaseService.getFullCustomerProfile(customerId)
       : null;
 
-    if (profile?.customer) {
+    if (profile?.customer && profile.customer.customer_id === customerId) {
       const name = profile.customer.preferred_name || profile.customer.customer_name;
       return {
         callerKnown: true,
+        customerId,
         greeting: `Hello ${name}, Purnell Motors, Blakehurst. How can I help you with your vehicle today?`,
       };
     }
 
     return {
       callerKnown: false,
-      greeting: 'Hello, you have reached Purnell Motors in Blakehurst. Our voice service is available to registered customers. May I have your full name and vehicle registration so I can verify your account?',
+      greeting: 'Hello, you’ve reached Purnell Motors in Blakehurst. Our voice service is for registered customers. May I have your vehicle registration, please?',
     };
   }
 
@@ -79,9 +82,9 @@ export class VoiceAgentService {
         `INCOMING PHONE (CLI): ${cli || 'Unknown'} (Spoken: "${spokenCli}")`,
         'OPERATIONAL INSTRUCTIONS FOR UNIDENTIFIED CALLER:',
         '1. This agent provides service only to registered customers. Until verification succeeds, do not provide dealership service, collect a service request, or access or disclose any customer record.',
-        '2. Ask for the caller full name and vehicle registration. Do not disclose, confirm, deny, or repeat any customer name, registration, vehicle, booking, repair order, or other personal data while unverified.',
-        '3. Once both details are supplied, use verifyPentanaCustomer so they must resolve to the same CRM record. Do not use lookupPentanaCustomer to verify an unknown or third-party caller.',
-        '4. Only use returned customer data if verification is true. If verification fails, say Purnell services registered customers only and offer a message for the team to help with registration. Never reveal which detail matched or any other record data.',
+        '2. Ask for the vehicle registration. The caller may also give their first name; never ask for a surname or full name. Do not disclose, confirm, deny, or repeat any customer name, registration, vehicle, booking, repair order, or other personal data while unverified.',
+        '3. Use verifyPentanaCustomer with the registration, and the first name if given. If it returns needs_first_name, ask for their first name and verify again. Do not use lookupPentanaCustomer to verify an unknown or third-party caller.',
+        '4. Only use returned customer data if verification is true. If verification fails, say you could not match those details and ask the caller to check the registration, or suggest the Service team. Never reveal which detail matched or any other record data.',
         '5. Always speak phone numbers digit by digit with spaces and commas, and spell vehicle registration plates letter by letter. Never pronounce phone numbers as thousands or compound words.',
       ].join('\n');
     }
@@ -156,8 +159,12 @@ export class VoiceAgentService {
     if (callToken && (!call || call.expires < Date.now())) throw new Error('Call session expired. Start a new call.');
     const normalizedCli = call?.cli ?? normalizeAustralianPhone(cli);
     const lookupStartedAt = Date.now();
-    const profile = call?.customerId || normalizedCli
-      ? await this.customerDatabaseService.getFullCustomerProfile(call?.customerId || normalizedCli)
+    // Within a call, only the customer bound at call start or by verification is used.
+    const customerId = call
+      ? call.customerId
+      : await this.customerDatabaseService.findCustomerIdByExactPhone(normalizedCli);
+    const profile = customerId
+      ? await this.customerDatabaseService.getFullCustomerProfile(customerId)
       : null;
     const dbLookupMs = Date.now() - lookupStartedAt;
     const customerContext = this.formatCustomerContext(profile, normalizedCli);
@@ -182,7 +189,9 @@ export class VoiceAgentService {
     if (newlyVerified && !profile) {
       result.text = 'Thanks, I’ve verified your account. How can I help?';
     } else if (!profile) {
-      result.text = 'Please provide the customer full name and vehicle registration so I can verify the account before sharing any records.';
+      // Never pass free-form model text to an unverified caller.
+      result.text = ('verification' in result && result.verification?.message) ||
+        'Could I have your vehicle registration, please, so I can find your account?';
     }
     const timings = {
       dbLookupMs,

@@ -35,7 +35,7 @@ export class VoiceAgentController {
       const callerContext = await this.voiceAgentService.getLiveCallerContext(cli || '');
       const session = await this.openAiService.createLiveSession(sdp, callerContext);
       this.logger.log(`GPT-Live-1.1 session created (sessionId: ${session.session.id}).`);
-      const callToken = this.voiceAgentService.createCall(cli || '');
+      const callToken = this.voiceAgentService.createCall(cli || '', callerContext.customerId);
       return { success: true, session: session.session, transport: session.transport, callToken };
     } catch (error) {
       this.logger.error('GPT-Live-1.1 session creation failed.', error);

@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { canonicalCustomerName } from '../common/utils/customer-name';
 import OpenAI from 'openai';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -19,8 +18,41 @@ interface LookupCustomerArgs {
 }
 
 interface VerifyCustomerArgs {
-  customerName?: string;
   registration?: string;
+  firstName?: string;
+  /** Older argument name; only its first word is used. */
+  customerName?: string;
+}
+
+export interface CallerVerificationOutcome {
+  status: 'needs_registration' | 'needs_first_name' | 'not_found';
+  message: string;
+}
+
+const VERIFICATION_MESSAGES: Record<CallerVerificationOutcome['status'], string> = {
+  needs_registration: 'Could I have your vehicle registration, please?',
+  needs_first_name: 'Thanks. Could I also have your first name, please?',
+  not_found: "I couldn't match those details to a registered customer. Could you check the registration for me? Otherwise our Service team can help.",
+};
+
+const lettersOnly = (value: string) => value.toUpperCase().replace(/[^A-Z]/g, '');
+
+// First word of what the caller said, ignoring a leading title such as "Mr".
+function spokenFirstName(value: string): string {
+  const words = value.trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1 && /^(MR|MRS|MS|MISS|DR)$/.test(lettersOnly(words[0]))) words.shift();
+  return lettersOnly(words[0] || '');
+}
+
+// Company or unnamed accounts are verified by registration alone.
+function isCompanyAccount(customer: { customer_name?: string; preferred_name?: string }): boolean {
+  return !customer.preferred_name?.trim() ||
+    /\b(PTY|LTD|LIMITED|PROPRIETARY|INC|CORP|CORPORATION|COMPANY|GROUP|HOLDINGS?|TRUST|REPAIRS|MOTORS|SERVICES)\b/i.test(customer.customer_name || '');
+}
+
+function firstNameMatches(customer: { customer_name?: string; preferred_name?: string }, firstName: string): boolean {
+  return [customer.preferred_name, customer.customer_name]
+    .some((name) => spokenFirstName(name || '') === firstName);
 }
 
 interface StaffAvailabilityArgs {
@@ -138,7 +170,7 @@ ${kbText.trim()}
           `Open the call by saying exactly this greeting, then pause and listen: ${callerContext.greeting}`,
           callerContext.callerKnown
             ? 'The incoming number uniquely matches a registered customer. Start with the provided greeting, which addresses them by their preferred name. Treat the caller as verified and help them directly using only that matched customer record. Do not ask for their name, vehicle registration, or phone number for verification. Never reveal any other customer record.'
-            : 'The incoming number does not match a customer record. Ask for the caller full name and vehicle registration, then verify both against the same CRM record using verifyPentanaCustomer before providing any customer service. If verification fails, explain that Purnell services the registered customer only and offer to take a message for registration assistance. Do not collect service details, create requests, or discuss any customer record before verification.',
+            : 'The incoming number does not match a customer record. Ask only for their vehicle registration. If they also give their first name, include it. Never ask for a surname or full name. Delegate the registration to the backend to verify before providing any customer service. If the backend asks for a first name, ask for it. If verification fails, say you could not match those details, ask them to check the registration, and otherwise suggest the Service team. Do not collect service details, create requests, or discuss any customer record before verification.',
           'Speak naturally in Australian English. Answer simple conversational questions directly. For customer verification/profile, repair orders, parts status, appointment availability, staff availability, and callback or staff handoff, delegate to the application backend before answering. Use the backend result; never invent dealership or customer information.',
           'Always delegate every new appointment or booking request to the backend, including "Can I book tomorrow?" and requests to save a date or time. The backend checks recorded daily capacity and can save an appointment REQUEST after reading back the chosen date, preferred time and vehicle and obtaining caller confirmation. Do not answer with a generic inability to check or tell the caller only to contact Service without delegating first. Read appointment request read-backs and save acknowledgements verbatim, including their confirmation question and pending status. Times are preferences, not verified slots. No booking is confirmed in eraPower. For existing appointments, retrieve the verified customer booking.',
           'A caller asking for an early, earlier or sooner appointment is asking to check dates with capacity. Always delegate that request; do not repeat their recorded appointment or refuse before checking. Checking dates does not change or cancel an existing booking.',
@@ -165,20 +197,20 @@ ${kbText.trim()}
         function: {
           name: 'verifyPentanaCustomer',
           description:
-            'Verify an unknown or third-party caller by checking that their customer full name and vehicle registration belong to the same Pentana CRM record. Never use this result to disclose details unless verified is true.',
+            'Verify an unknown caller by their vehicle registration, optionally with their first name. The registration must exactly match a registered customer vehicle, and a given first name must match that customer. If status is needs_first_name, ask for their first name and call again. Never disclose details unless verified is true.',
           parameters: {
             type: 'object',
             properties: {
-              customerName: {
-                type: 'string',
-                description: 'Customer full name supplied by the caller.',
-              },
               registration: {
                 type: 'string',
                 description: 'Vehicle registration plate supplied by the caller.',
               },
+              firstName: {
+                type: 'string',
+                description: 'Caller first name, only if they gave it. Never ask for a surname.',
+              },
             },
-            required: ['customerName', 'registration'],
+            required: ['registration'],
           },
         },
       },
@@ -314,61 +346,11 @@ ${kbText.trim()}
       switch (name) {
         case 'verifyPentanaCustomer': {
           const payload = args as VerifyCustomerArgs;
-          const customerName =
-            typeof payload.customerName === 'string'
-              ? payload.customerName.trim()
-              : '';
-          const registration =
-            typeof payload.registration === 'string'
-              ? payload.registration.trim()
-              : '';
-
-          if (!customerName || !registration) {
-            result = JSON.stringify({
-              verified: false,
-              message:
-                'I could not verify those details. Purnell services registered customers only. I can take a message for our team to help with registration.',
-            });
-            break;
-          }
-
-          const [nameProfile, registrationProfile] = await Promise.all([
-            this.customerDatabaseService.getFullCustomerProfile(customerName),
-            this.customerDatabaseService.getFullCustomerProfile(registration),
-          ]);
-          const nameCustomer = nameProfile?.customer;
-          const registrationCustomer = registrationProfile?.customer;
-
-          if (
-            !nameCustomer ||
-            !registrationCustomer ||
-            nameCustomer.customer_id !== registrationCustomer.customer_id ||
-            canonicalCustomerName(nameCustomer.customer_name) !== canonicalCustomerName(customerName) ||
-            !(registrationCustomer.vehicles || []).some(v => v.rego?.toUpperCase().replace(/[^A-Z0-9]/g, '') === registration.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-          ) {
-            result = JSON.stringify({
-              verified: false,
-              message:
-                'I could not verify those details. Purnell services registered customers only. I can take a message for our team to help with registration.',
-            });
-            break;
-          }
-
-          result = JSON.stringify({
-            verified: true,
-            customer: {
-              customer_id: nameCustomer.customer_id,
-              customer_name: nameCustomer.customer_name,
-              preferred_name: nameCustomer.preferred_name,
-              mobile: nameCustomer.mobile,
-              landline: nameCustomer.landline,
-              vehicles: nameCustomer.vehicles,
-              repair_orders: nameProfile?.repair_orders || [],
-              service_bookings: nameProfile?.service_bookings || [],
-              parts_orders: nameProfile?.parts_orders || [],
-              authorised_contacts: nameProfile?.authorised_contacts || null,
-            },
-          });
+          const registration = typeof payload.registration === 'string' ? payload.registration.trim() : '';
+          const spokenName = typeof payload.firstName === 'string' && payload.firstName.trim()
+            ? payload.firstName
+            : typeof payload.customerName === 'string' ? payload.customerName : '';
+          result = JSON.stringify(await this.verifyCallerByRegistration(registration, spokenName));
           break;
         }
 
@@ -518,6 +500,43 @@ ${kbText.trim()}
     }
   }
 
+  /**
+   * Approved pathways for an unknown caller: registration alone, or first name
+   * plus registration. The plate must match exactly; a given first name must
+   * match the account (company accounts are verified by registration alone).
+   * Failures never reveal which detail matched or any record data.
+   */
+  private async verifyCallerByRegistration(registration: string, spokenName: string) {
+    const outcome = (status: CallerVerificationOutcome['status']) =>
+      ({ verified: false, status, message: VERIFICATION_MESSAGES[status] });
+    if (!registration.replace(/[^a-z0-9]/gi, '')) return outcome('needs_registration');
+    const firstName = spokenFirstName(spokenName);
+    const owners = await this.customerDatabaseService.findCustomersByExactRego(registration);
+    const matches = firstName
+      ? owners.filter((owner) => isCompanyAccount(owner) || firstNameMatches(owner, firstName))
+      : owners;
+    if (matches.length > 1) return outcome(firstName ? 'not_found' : 'needs_first_name');
+    if (matches.length === 0) return outcome('not_found');
+    const profile = await this.customerDatabaseService.getFullCustomerProfile(matches[0].customer_id);
+    if (!profile?.customer || profile.customer.customer_id !== matches[0].customer_id) return outcome('not_found');
+    const customer = profile.customer;
+    return {
+      verified: true,
+      customer: {
+        customer_id: customer.customer_id,
+        customer_name: customer.customer_name,
+        preferred_name: customer.preferred_name,
+        mobile: customer.mobile,
+        landline: customer.landline,
+        vehicles: customer.vehicles,
+        repair_orders: profile.repair_orders || [],
+        service_bookings: profile.service_bookings || [],
+        parts_orders: profile.parts_orders || [],
+        authorised_contacts: profile.authorised_contacts || null,
+      },
+    };
+  }
+
   beginAppointmentRequestTurn(context: AppointmentCallContext, customerId: string) {
     this.pentanaService.beginAppointmentRequestTurn(context, customerId);
   }
@@ -528,7 +547,7 @@ ${kbText.trim()}
     initialAuthorizedCustomerId?: string,
     onVerified?: (customerId: string) => void,
     callContext?: AppointmentCallContext,
-  ): Promise<{ text: string; toolLogs?: string[]; timings?: OpenAiResponseTimings }> {
+  ): Promise<{ text: string; toolLogs?: string[]; timings?: OpenAiResponseTimings; verification?: CallerVerificationOutcome }> {
     const overallStart = Date.now();
     let systemPrompt = this.getSystemPrompt();
     if (customerContext) {
@@ -573,6 +592,7 @@ ${kbText.trim()}
     const toolCalls: ToolCallTiming[] = [];
     const maxToolIterations = 5;
     let authorizedCustomerId = initialAuthorizedCustomerId;
+    let verification: CallerVerificationOutcome | undefined;
     const callerText = callContext?.callerText || String([...messages].reverse().find(m => m.role === 'user')?.content || '');
 
     for (let iteration = 1; iteration <= maxToolIterations; iteration++) {
@@ -646,12 +666,17 @@ ${kbText.trim()}
             }
             if (toolCall.function.name === 'verifyPentanaCustomer') {
               try {
-                const verification = JSON.parse(result) as {
+                const outcome = JSON.parse(result) as {
                   verified?: boolean;
+                  status?: CallerVerificationOutcome['status'];
+                  message?: string;
                   customer?: { customer_id?: string };
                 };
-                authorizedCustomerId = verification.verified
-                  ? verification.customer?.customer_id
+                authorizedCustomerId = outcome.verified
+                  ? outcome.customer?.customer_id
+                  : undefined;
+                verification = !outcome.verified && outcome.status && outcome.message
+                  ? { status: outcome.status, message: outcome.message }
                   : undefined;
                 if (authorizedCustomerId) onVerified?.(authorizedCustomerId);
               } catch {
@@ -683,6 +708,7 @@ ${kbText.trim()}
             text: message.content.trim(),
             toolLogs,
             timings: { totalMs, iterations: iteration, llmCallsMs, toolCalls },
+            verification,
           };
         }
         break;
@@ -696,7 +722,7 @@ ${kbText.trim()}
     return {
       text: authorizedCustomerId
         ? 'I couldn’t check that just now. Would you like to speak with our Service team?'
-        : 'Purnell Motors, Blakehurst. May I please have your name and vehicle registration plate so I can pull up your file, and how may I assist you today?',
+        : 'Could I have your vehicle registration, please, so I can find your account?',
       toolLogs,
       timings: {
         totalMs: Date.now() - overallStart,
@@ -704,6 +730,7 @@ ${kbText.trim()}
         llmCallsMs,
         toolCalls,
       },
+      verification,
     };
   }
 }
