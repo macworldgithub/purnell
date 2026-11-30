@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## Available backend tools
 
-- `verifyPentanaCustomer`: match caller-provided name and vehicle registration to one customer record.
+- `verifyPentanaCustomer`: verify an unknown caller by vehicle registration, optionally with first name. The plate must match exactly; a given first name must match the account; company accounts verify by registration; a plate on several accounts asks for a first name.
 - `lookupPentanaCustomer`: retrieve customer, repair-order, parts, and booking data.
 - `checkStaffAvailability`: check a named staff member.
 - `queryAppointmentSlots`: return available service/test-drive slots; it does not reserve a slot.
@@ -69,7 +69,7 @@ The current backend does not create or confirm a service booking. The voice mode
 
 ## Caller identity
 
-The UI currently supplies a caller number for local testing; this repository does not include PSTN/SIP integration to obtain ANI automatically. The server passes only a greeting and a known/unknown flag into the Live session. The backend separately resolves CRM context when processing a delegated request. Known callers are asked to confirm their identity before the model discusses personal details. Unknown callers hear the business and service introduction before being asked what they need.
+The UI currently supplies a caller number for local testing; this repository does not include PSTN/SIP integration to obtain ANI automatically. The server passes only a greeting and a known/unknown flag into the Live session. A caller is recognised automatically only when the number exactly matches one customer; the call is then bound to that customer for every delegated request. Unknown callers are asked for their vehicle registration (first name optional) and verified with `verifyPentanaCustomer` before any account details are discussed.
 
 ## Debugging
 
