@@ -65,7 +65,9 @@ const PHONETIC_LETTERS = ['ALPHA', 'ALFA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 
 
 /** Turns a spoken plate such as "R W one one two" or "double five" into "RW112" / "55". */
 export function spokenPlate(value: string): string {
-  const words = value.toUpperCase().replace(/X-RAY/g, 'XRAY').split(/[^A-Z0-9]+/).filter(Boolean);
+  const words = value.toUpperCase().replace(/X-RAY/g, 'XRAY')
+    .replace(/\b(DOUBLE|TRIPLE)(?=[A-Z0-9])/g, '$1 ')
+    .split(/[^A-Z0-9]+/).filter(Boolean);
   let plate = '';
   for (let i = 0; i < words.length; i++) {
     const repeat = words[i] === 'DOUBLE' ? 2 : words[i] === 'TRIPLE' ? 3 : 1;
@@ -74,6 +76,21 @@ export function spokenPlate(value: string): string {
     plate += char.repeat(repeat);
   }
   return plate;
+}
+
+const NOT_PLATE_WORDS = new Set(['MY', 'THE', 'A', 'IS', 'ITS', 'IT', 'S', 'IM', 'I', 'AM', 'AND', 'NAME', 'REGO', 'REGISTRATION', 'PLATE', 'NUMBER', 'CAR', 'THIS', 'HI', 'HELLO', 'YES', 'YEAH', 'OK', 'OKAY', 'SURE', 'PLEASE', 'THANKS', 'UM', 'UH', 'ER', 'SO']);
+
+/**
+ * The plate as the caller actually said it, with filler words and their first
+ * name removed. Used as a second lookup when the model's written-down plate
+ * loses characters (e.g. "RW double 1 2" written as "RW12").
+ */
+export function plateFromCallerText(callerText: string, firstName = ''): string {
+  const name = lettersOnly(firstName.trim().split(/\s+/)[0] || '');
+  const kept = callerText.toUpperCase().replace(/[’']/g, '')
+    .split(/[^A-Z0-9-]+/).filter(Boolean)
+    .filter((word) => !NOT_PLATE_WORDS.has(word) && (!name || lettersOnly(word) !== name));
+  return spokenPlate(kept.join(' '));
 }
 
 /**
@@ -87,7 +104,7 @@ export function answersRegistrationQuestion(
 ): boolean {
   const lastAgentTurn = [...messages].reverse().find((m) => m.role === 'assistant');
   const asked = typeof lastAgentTurn?.content === 'string' && /registration|\brego\b|number plate/i.test(lastAgentTurn.content);
-  const plateLike = /\d/.test(callerText) || /\b[a-z](?:[\s.,-]+[a-z0-9]){1,7}\b/i.test(callerText);
+  const plateLike = /\d/.test(spokenPlate(callerText)) || /\b[a-z](?:[\s.,-]+[a-z0-9]){1,7}\b/i.test(callerText);
   return asked && plateLike;
 }
 
@@ -398,7 +415,7 @@ ${kbText.trim()}
           const spokenName = typeof payload.firstName === 'string' && payload.firstName.trim()
             ? payload.firstName
             : typeof payload.customerName === 'string' ? payload.customerName : '';
-          result = JSON.stringify(await this.verifyCallerByRegistration(registration, spokenName));
+          result = JSON.stringify(await this.verifyCallerByRegistration(registration, spokenName, callContext?.callerText));
           break;
         }
 
@@ -555,14 +572,21 @@ ${kbText.trim()}
    * single account (names are often misheard); it is only used to choose
    * between accounts that share a plate. Failures never reveal record data.
    */
-  private async verifyCallerByRegistration(registration: string, spokenName: string) {
+  private async verifyCallerByRegistration(registration: string, spokenName: string, callerText = '') {
     const outcome = (status: CallerVerificationOutcome['status']) => {
       this.logger.log(`Caller verification: ${status} (first name given: ${spokenName.trim() ? 'yes' : 'no'})`);
       return { verified: false, status, message: VERIFICATION_MESSAGES[status] };
     };
     if (!registration.replace(/[^a-z0-9]/gi, '')) return outcome('needs_registration');
     const firstName = spokenFirstName(spokenName);
-    const owners = await this.customerDatabaseService.findCustomersByExactRego(spokenPlate(registration));
+    // Try the plate as written by the model, then as the caller actually said it.
+    const candidates = [...new Set([spokenPlate(registration), callerText ? plateFromCallerText(callerText, spokenName) : ''])]
+      .filter((plate) => plate.length >= 2 && plate.length <= 10);
+    let owners: Awaited<ReturnType<CustomerDatabaseService['findCustomersByExactRego']>> = [];
+    for (const plate of candidates) {
+      owners = await this.customerDatabaseService.findCustomersByExactRego(plate);
+      if (owners.length) break;
+    }
     const matches = owners.length > 1 && firstName
       ? owners.filter((owner) => isCompanyAccount(owner) || firstNameMatches(owner, firstName))
       : owners;

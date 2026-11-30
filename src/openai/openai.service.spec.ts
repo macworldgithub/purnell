@@ -1,4 +1,4 @@
-import { OpenAiService, answersRegistrationQuestion, spokenPlate } from './openai.service';
+import { OpenAiService, answersRegistrationQuestion, plateFromCallerText, spokenPlate } from './openai.service';
 import { PentanaService } from '../pentana/pentana.service';
 import { CustomerDatabaseService } from '../customer-database/customer-database.service';
 
@@ -112,5 +112,16 @@ describe('spokenPlate', () => {
     expect(spokenPlate('N B W double seven M')).toBe('NBW77M');
     expect(spokenPlate('KLP')).toBe('KLP');
     expect(spokenPlate('1943')).toBe('1943');
+  });
+});
+
+describe('plates said with "double"', () => {
+  it('reads the plate from what the caller actually said', () => {
+    expect(spokenPlate('RW Double1 2')).toBe('RW112');
+    expect(spokenPlate('RW double 1 2')).toBe('RW112');
+    expect(plateFromCallerText('Renee, RW double 1 2', 'Renee')).toBe('RW112');
+    expect(plateFromCallerText("My rego is R W double one two")).toBe('RW112');
+    expect(plateFromCallerText("It's KLP")).toBe('KLP');
+    expect(answersRegistrationQuestion([{ role: 'assistant', content: 'And your vehicle registration?' }], 'RW double one, two')).toBe(true);
   });
 });
