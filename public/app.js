@@ -24,7 +24,7 @@ class LiveVoiceAgent {
     this.assistantTranscript = '';
     this.callerWantsToEnd = false;
     this.closeTimeout = null;
-    this.closeTimeout = null;
+    this.transcriptWaiters = [];
 
     this.playBtn = document.getElementById('playBtn');
     this.playBtnText = document.getElementById('playBtnText');
@@ -201,6 +201,7 @@ class LiveVoiceAgent {
         this.callerWantsToEnd = /\b(bye|goodbye|farewell|hang\s*up|end (?:the )?call|that(?:'s| is) all|nothing else|i(?:'m| am) done)\b/i.test(transcript);
         this.log('Caller end intent evaluated', { detected: this.callerWantsToEnd, transcriptCharacters: transcript.length });
       }
+      this.transcriptWaiters.splice(0).forEach((resolve) => resolve());
     } else if (event.type === 'session.output_transcript.delta') {
       this.flushUserTranscript();
       this.assistantTranscript += event.delta || '';
@@ -247,8 +248,18 @@ class LiveVoiceAgent {
     this.addTranscript('user', text);
   }
 
+  // Only wait when the caller's words are still being transcribed, so the
+  // backend gets the full question; otherwise start the lookup immediately.
+  waitForTranscript(maxMs = 800) {
+    if (!this.pendingUserTranscript) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, maxMs);
+      this.transcriptWaiters.push(() => { clearTimeout(timer); resolve(); });
+    });
+  }
+
   async handleDelegation(delegationId) {
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await this.waitForTranscript();
     if (!this.isCallActive || !delegationId) return;
 
     const message = (this.pendingUserTranscript || this.lastUserTurn).trim();
